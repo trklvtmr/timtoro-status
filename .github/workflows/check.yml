@@ -1,0 +1,38 @@
+# Статус Тимторо (З-189): этот файл лежит в ОТКРЫТОМ репозитории страницы статуса (заливает кнопка «Статус для магазинов»
+# → «Залить файлы страницы» в закрытом репозитории; шаблон — deploy/status/check.yml там). Каждые 5 минут открывает
+# программу и сайт (status_page.py → storozh.py check_all) и, если состояние поменялось, сохраняет status.json и index.html.
+# «Сбой» — только после двух неудачных проверок подряд. Открытый репозиторий — минуты Actions бесплатные. Секретов нет.
+name: Проверка
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: status
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Проверка
+        env:
+          STOROZH_APP_URL: ${{ vars.STOROZH_APP_URL }}
+          STOROZH_SITE_URL: ${{ vars.STOROZH_SITE_URL }}
+        run: python status_page.py check --dir .
+      - name: Сохранить, если поменялось
+        run: |
+          if [ -z "$(git status --porcelain -- status.json index.html)" ]; then exit 0; fi
+          git config user.name "timtoro-status"
+          git config user.email "timtoro-status@users.noreply.github.com"
+          git add status.json index.html
+          git commit -q -m "Статус: проверка"
+          git pull -q --rebase || { echo "Статус поменяли кнопкой во время проверки — следующая проверка через 5 минут"; exit 0; }
+          git push -q
